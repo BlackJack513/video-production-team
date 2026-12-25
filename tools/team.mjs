@@ -12,13 +12,15 @@ const profiles = ['independent', 'bitroom']
 export const tasks = [
   ['brief', 'producer', [], -4, '09:00'],
   ['evidence', 'researcher', ['brief'], -4, '18:00', 'src'],
+  ['art', 'artist', ['brief'], -4, '18:00', 'art'],
   ['script', 'writer', ['evidence'], -3, '11:00'],
-  ['board', 'director', ['script'], -3, '15:00'],
-  ['package', 'packaging', ['script'], -3, '15:00', 'cover'],
+  ['board', 'director', ['script', 'art'], -3, '15:00'],
+  ['package', 'packaging', ['script', 'art'], -3, '15:00', 'cover'],
   ['script-review', 'reviewer', ['board', 'package'], -3, '19:00'],
   ['voice', 'voice', ['script-review'], -2, '11:00', 'audio'],
   ['cut', 'director', ['voice'], -2, '17:00', 'render'],
-  ['final-review', 'reviewer', ['cut'], -2, '21:00'],
+  ['art-check', 'artist', ['cut'], -2, '19:00'],
+  ['final-review', 'reviewer', ['cut', 'art-check'], -2, '21:00'],
   ['archive', 'archivist', ['final-review'], null, null],
   ['submission', 'producer', ['final-review'], -1, '12:00'],
   ['live', 'producer', ['submission'], 0, '07:00'],
@@ -130,10 +132,12 @@ export function record(dir, key, who, reason = null) {
     if (row.ok) throw Error('该版已交接')
     const note = read(join(dir, key + '.md')).trim()
     if (!note) throw Error('缺交付记录 ' + key + '.md')
-    if (row.role === 'reviewer') {
+    if (row.role === 'reviewer' || key === 'art-check') {
       if (!/^结论[：:]\s*通过$/.test(note.split(/\r?\n/)[0])) throw Error('仅可签收明确通过的审片单')
       const [, version, ...body] = note.split(/\r?\n/)
       if (version !== row.version || !body.join('').trim()) throw Error('审片单第二行应写 ' + row.version + '，另附验收依据')
+    }
+    if (row.role === 'reviewer') {
       if (history(dir).some(e => !e.reason && e.who === who && rows.get(e.key).role !== 'reviewer'))
         throw Error('审片人必须独立于制作人员')
     } else if (history(dir).some(e => !e.reason && e.who === who && rows.get(e.key).role === 'reviewer')) {
@@ -141,7 +145,7 @@ export function record(dir, key, who, reason = null) {
     }
     if (key === 'archive') row.data.assets = catalog(dir).assets.map(asset => asset.hash)
     if (row.sub) {
-      const media = {cover:/\.(png|jpe?g|webp)$/i, audio:/\.(wav|mp3|m4a|flac|aac|ogg)$/i, render:/\.(mp4|mov|webm|mkv)$/i}
+      const media = {art:/\.(png|jpe?g|webp|svg)$/i, cover:/\.(png|jpe?g|webp)$/i, audio:/\.(wav|mp3|m4a|flac|aac|ogg)$/i, render:/\.(mp4|mov|webm|mkv)$/i}
       const path = join(dir, row.sub)
       if (!readdirSync(path, {withFileTypes:true}).some(f => f.isFile() && (!media[row.sub] || media[row.sub].test(f.name)) && lstatSync(join(path, f.name)).size))
         throw Error('缺实际交付文件 ' + row.sub + '/')
@@ -218,7 +222,7 @@ export function run(args, base = root) {
   if (cmd === 'done') record(dir, a, b)
   if (cmd === 'return') record(dir, a, b, rest.join(' '))
   return [id + ' ｜ 北京时间 ｜ ' + JSON.parse(read(join(dir,'plan.json'))).profile, ...[...inspect(dir).values()].map(r =>
-    [r.when, r.key, r.role, r.state, r.prev && r.prev.who + ' #' + r.prev.seq, r.role === 'reviewer' && !r.waiting.length ? r.version : null].filter(Boolean).join(' ｜ '))].join('\n')
+    [r.when, r.key, r.role, r.state, r.prev && r.prev.who + ' #' + r.prev.seq, (r.role === 'reviewer' || r.key === 'art-check') && !r.waiting.length ? r.version : null].filter(Boolean).join(' ｜ '))].join('\n')
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {

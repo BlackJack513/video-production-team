@@ -12,8 +12,8 @@ function fixture(t) {
   const write = (file, value) => writeFileSync(join(dir,file), value)
   function deliver(key) {
     const {role, version, sub} = inspect(dir).get(key)
-    write(key + '.md', (role === 'reviewer' ? '结论：通过\n' + version + '\n' : '') + '虚构测试记录 ' + key)
-    if (sub) write(sub + '/' + ({cover:'c.png', audio:'a.wav', render:'v.mp4', src:'test.txt'})[sub], 'fake fixture')
+    write(key + '.md', (role === 'reviewer' || key === 'art-check' ? '结论：通过\n' + version + '\n' : '') + '虚构测试记录 ' + key)
+    if (sub) write(sub + '/' + ({art:'frame.png',cover:'c.png', audio:'a.wav', render:'v.mp4', src:'test.txt'})[sub], 'fake fixture')
     if (key === 'archive') write('archive.json',JSON.stringify({feedback:'虚构评价',praise:[],issues:[],keep:[],improve:[],assets:[]}))
     record(dir, key, role + '-thread')
   }
@@ -35,10 +35,10 @@ test('不能跳过实验、冒充独立审片、用空文件交付或用台本�
   const {dir,write,deliver} = fixture(t)
   assert.throws(() => record(dir,'brief','p'), /缺交付/)
   assert.throws(() => record(dir,'script','writer'), /等 evidence/)
-  for (const k of ['brief','evidence','script','board','package']) deliver(k)
+  for (const k of ['brief','evidence','art','script','board','package']) deliver(k)
   write('script-review.md','结论：通过')
   assert.throws(() => record(dir,'script-review','reviewer'), /验收依据/)
-  write('script-review.md','结论：通过\nboard#4 package#5\n虚构验收依据')
+  write('script-review.md','结论：通过\nboard#5 package#6\n虚构验收依据')
   assert.throws(() => record(dir,'script-review',' writer-thread '), /独立/)
   deliver('script-review')
   write('voice.md','虚构台本')
@@ -68,6 +68,8 @@ test('更换成片、改时间和换账号分别触发复验', t => {
   assert.equal(inspect(dir).get('cut').state,'待复验')
   assert.equal(inspect(dir).get('final-review').ok,false)
   record(dir,'cut','director-thread')
+  assert.throws(() => record(dir,'art-check','artist-thread'), /第二行/)
+  deliver('art-check')
   deliver('final-review')
   deliver('submission')
   write('plan.json',JSON.stringify({profile:'independent',date:'2027-01-02'}))
@@ -77,8 +79,10 @@ test('更换成片、改时间和换账号分别触发复验', t => {
   assert.equal(inspect(dir).get('brief').ok,false)
 })
 
-test('八个项目岗位与工作流逐项匹配', () => {
-  for (const role of new Set(tasks.map(t => t[1]))) {
+test('九个项目岗位与工作流逐项匹配', () => {
+  const roles = new Set(tasks.map(t => t[1]))
+  assert.equal(roles.size, 10) // 九个岗位加总负责人
+  for (const role of roles) {
     if (role === 'producer') continue
     const conf = readFileSync(new URL('../.codex/agents/' + role + '.toml',import.meta.url),'utf8')
     assert.ok(conf.includes('name = "' + role + '"') && conf.includes('developer_instructions = """'))
@@ -107,4 +111,29 @@ test('老板未评价不代签，归档不阻塞投稿，素材按账号、状�
   write(asset.path,'v2')
   assert.match(run(['library','independent'],base),/待复核/)
   assert.ok(inspect(dir).get('submission').ok)
+})
+
+test('美术与研究并行，缺少样张不能交接，风格变更后分镜与封面都须复验', t => {
+  const {dir,write,deliver} = fixture(t)
+  deliver('brief')
+  assert.equal(inspect(dir).get('art').state,'可接手')
+  deliver('evidence')
+  deliver('script')
+  for (const k of ['board','package']) assert.throws(() => record(dir,k,'worker'), /等 art/)
+  write('art.md','虚构视觉规范')
+  write('art/readme.txt','没有视觉样张')
+  assert.throws(() => record(dir,'art','artist-thread'), /缺实际/)
+  for (const k of ['art','board','package','script-review','voice','cut']) deliver(k)
+  assert.throws(() => record(dir,'final-review','reviewer-thread'), /等 art-check/)
+  write('art-check.md','结论：退回')
+  assert.throws(() => record(dir,'art-check','artist-thread'), /明确通过/)
+  deliver('art-check')
+  assert.throws(() => record(dir,'final-review','artist-thread'), /缺交付/)
+  write('final-review.md','结论：通过\n' + inspect(dir).get('final-review').version + '\n虚构依据')
+  assert.throws(() => record(dir,'final-review','artist-thread'), /独立/)
+  deliver('final-review')
+  write('art/frame.png','fake revised')
+  const rows = inspect(dir)
+  for (const k of ['art','board','package','final-review']) assert.equal(rows.get(k).ok,false)
+  assert.ok(rows.get('script').ok)
 })
