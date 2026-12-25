@@ -1,0 +1,19 @@
+# 本地生产资料和原始数据
+work/
+private/
+research/private/
+out/
+build/
+node_modules/
+.env*
+*.mp4
+*.mov
+*.webm
+*.wav
+*.mp3
+*.m4a
+*.srt
+*.ass
+*.log
+.DS_Store
+Thumbs.db
